@@ -153,9 +153,13 @@ function commitPaid(c,y,m){return S.tx.some(function(x){return x.commitId===c.id
 function debtPaidAmt(d,y,m){return sum(S.tx.filter(function(x){return x.type==="debt"&&x.debtId===d.id&&inMonth(x,y,m)}),function(x){return x.amt})}
 function goalSaved(g){return (n(g.start)||0)+sum(S.tx.filter(function(x){return x.type==="save"&&x.goalId===g.id}),function(x){return x.amt})-sum(S.tx.filter(function(x){return x.acct===g.id&&(x.type==="out"||x.type==="debt")}),function(x){return n(x.amt)||0})}
 function txNet(x){if(x.acct&&(x.type==="out"||x.type==="debt"))return 0;return x.type==="in"?x.amt:-(n(x.amt)||0)}
+/* An entry counts on top of the typed HLBB balance only if it happened after that balance was typed.
+   Entries dated the same day but saved before the balance was typed are already inside the bank figure. */
+function afterOb(x,ob){if(!x.date)return false;if(x.date!==ob.date)return x.date>ob.date;return !ob.ts||(x.ts||0)>ob.ts}
+function sinceOb(){var ob=S.settings.opening;if(!ob||n(ob.amt)==null||!ob.date)return null;return Math.round(sum(S.tx.filter(function(x){return afterOb(x,ob)}),txNet)*100)/100}
 function carryIn(y,m){var ms=dateInMonth(y,m,1),me=dateInMonth(y,m,dim(y,m)),ob=S.settings.opening,c=0;
   if(ob&&n(ob.amt)!=null&&ob.date){if(ob.date>me)return 0;c=n(ob.amt)||0;
-    S.tx.forEach(function(x){if(x.date>=ob.date&&x.date<ms)c+=txNet(x);if(x.date<ob.date&&x.date>=ms&&x.date<=me)c-=txNet(x)});return Math.round(c*100)/100}
+    S.tx.forEach(function(x){var a=afterOb(x,ob);if(a&&x.date<ms)c+=txNet(x);if(!a&&x.date>=ms&&x.date<=me)c-=txNet(x)});return Math.round(c*100)/100}
   S.tx.forEach(function(x){if(x.date<ms)c+=txNet(x)});return Math.round(c*100)/100}
 function monthTotals(y,m){
   var t=S.tx.filter(function(x){return inMonth(x,y,m)}),o={inc:0,out:0,debt:0,save:0,list:t};
@@ -273,7 +277,7 @@ function vHutang(){
 
 function vAkaun(){
   var T=monthTotals(now.getFullYear(),now.getMonth()),ob=S.settings.opening;
-  var h='<div class="card" id="openBal" style="cursor:pointer"><div class="lbl">Main account (HLBB)</div><div class="big">'+M(T.main,T.main<0?"neg":"")+'</div><div class="sub">'+(ob?'Set to '+M(n(ob.amt))+' on '+fmtDate(ob.date)+'. Tap to correct it.':'Tap to type the real balance from your bank.')+'</div></div>';
+  var h='<div class="card" id="openBal" style="cursor:pointer"><div class="lbl">Main account (HLBB)</div><div class="big">'+M(T.main,T.main<0?"neg":"")+'</div><div class="sub">'+(ob?'Set to '+M(n(ob.amt))+' on '+fmtDate(ob.date)+(sinceOb()?' · entries since then '+M(sinceOb(),"",true):'')+'. Tap to correct it.':'Tap to type the real balance from your bank.')+'</div></div>';
   h+='<h2>Other accounts</h2><p class="hint" style="margin:-4px 2px 8px">Money you moved out of HLBB. Tap one to set its real balance.</p><div class="card">';
   S.goals.forEach(function(g){var s=goalSaved(g),t=n(g.target);
     h+='<div class="li" data-goal="'+g.id+'" style="display:block"><div class="row"><div class="grow"><div class="t">'+esc(g.name)+'</div><div class="sub">'+(t?'Target '+M(t)+' · '+Math.round(pct(s,t))+'%':'No target')+'</div></div>'+M(s,s<0?"neg":"")+'</div>'+(t?'<div class="bar"><i style="width:'+pct(s,t)+'%"></i></div>':'')+'</div>'});
@@ -396,8 +400,8 @@ function commitSheet(c){
   draw()}
 
 function openBal(){var ob=S.settings.opening||{};
-  openSheet('<h3>HLBB balance now</h3><p class="hint">Type the real balance from your bank app. Everything you record from this date is added or taken off.</p><div class="amt"><span>RM</span><input id="obAmt" inputmode="decimal" placeholder="0.00" value=""></div><div class="field"><label for="obDate">As of date</label><input id="obDate" type="date" value="'+todayStr()+'"></div><button class="btn w" id="obSave">Save</button>'+(ob.date?'<div style="height:8px"></div><button class="btn g w" id="obClr">Clear</button>':''),function(){
-    $("obSave").onclick=function(){var a=numVal("obAmt"),d=val("obDate")||todayStr();if(a==null){toast("Enter the balance");return}S.settings.opening=a==null?null:{amt:a,date:d};save();closeSheet();render();toast("Saved")};
+  openSheet('<h3>HLBB balance now</h3><p class="hint">Type the real balance from your bank app. Entries you record after saving this are added or taken off. Entries already recorded for that day are treated as already in this balance.</p><div class="amt"><span>RM</span><input id="obAmt" inputmode="decimal" placeholder="0.00" value=""></div><div class="field"><label for="obDate">As of date</label><input id="obDate" type="date" value="'+todayStr()+'"></div><button class="btn w" id="obSave">Save</button>'+(ob.date?'<div style="height:8px"></div><button class="btn g w" id="obClr">Clear</button>':''),function(){
+    $("obSave").onclick=function(){var a=numVal("obAmt"),d=val("obDate")||todayStr();if(a==null){toast("Enter the balance");return}S.settings.opening=a==null?null:{amt:a,date:d,ts:Date.now()};save();closeSheet();render();toast("Saved")};
     if($("obClr"))$("obClr").onclick=function(){S.settings.opening=null;save();closeSheet();render()}})}
 
 function exportData(){
