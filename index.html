@@ -174,12 +174,7 @@ function applyEffect(t){if(t.type==="debt"){var d=debtById(t.debtId);if(d&&n(d.b
 function undoEffect(t){if(t.type==="debt"&&t.applied){var d=debtById(t.debtId);if(d&&n(d.bal)!==null)d.bal=Math.round((d.bal+t.amt)*100)/100;t.applied=false}}
 function totalDebt(){return sum(S.debts,function(d){return n(d.bal)||0})}
 function totalSaved(){return sum(S.goals,goalSaved)}
-function autoIncome(){var td=todayStr(),y=now.getFullYear(),m=now.getMonth(),key=y+"-"+m;S.settings.autoT=S.settings.autoT||{};var asked=null;
-  S.incomes.forEach(function(i){if(!n(i.day))return;var pd=dateInMonth(y,m,Math.min(i.day,dim(y,m)));if(td<pd)return;var k=i.id+":"+key;if(S.settings.autoT[k])return;
-    var got=S.tx.some(function(x){return x.type==="in"&&x.src===i.id&&inMonth(x,y,m)});S.settings.autoT[k]=1;if(got)return;
-    if(i.id==="pm"){asked={i:i,pd:pd};return}
-    if(n(i.est)){S.tx.push({id:uid(),ts:Date.now(),type:"in",src:i.id,amt:n(i.est),date:pd,note:"Auto · pay day",auto:true});toast(i.name+" recorded "+rm(i.est)+". Edit in Records if different.")}});
-  save();if(asked)setTimeout(function(){toast("Pay day: enter the real "+asked.i.name);txSheet({type:"in",src:asked.i.id,date:asked.pd})},500)}
+/* Salary is entered by hand only. Old data may still hold settings.autoT and "Auto · pay day" records: both are kept and ignored. */
 
 /* ---- ui helpers ---- */
 var IC={
@@ -289,7 +284,7 @@ function vAkaun(){
 
 function vSet(){
   var h='<h2>Income</h2><div class="card">';
-  S.incomes.forEach(function(i){h+='<div class="li" data-inc="'+i.id+'"><div class="dot d-in">IN</div><div class="grow"><div class="t">'+esc(i.name)+'</div><div class="sub">'+(n(i.day)?"Pay day "+i.day:i.id==="claim"?"Add it when a claim comes in":"Pay day not set")+'</div></div>'+M(n(i.est))+'</div>'});
+  S.incomes.forEach(function(i){h+='<div class="li" data-inc="'+i.id+'"><div class="dot d-in">IN</div><div class="grow"><div class="t">'+esc(i.name)+'</div><div class="sub">'+(i.id==="claim"?"Add it when a claim comes in":n(i.day)?"Usually around day "+i.day+" · add it when it comes in":"Add it when it comes in")+'</div></div>'+M(n(i.est))+'</div>'});
   h+='</div><h2>Monthly bills</h2><div class="card">';
   if(!S.commits.length)h+='<div class="empty">For example rent, electricity, internet, takaful.</div>';
   S.commits.slice().sort(function(a,b){return (n(a.day)||99)-(n(b.day)||99)}).forEach(function(c){h+='<div class="li" data-commit="'+c.id+'"><div class="dot d-out">'+(CAT_AB[c.cat]||"OT")+'</div><div class="grow"><div class="t">'+esc(c.name)+'</div><div class="sub">'+esc(c.cat||"Other")+' · '+(n(c.day)?"day "+c.day:"no due day")+'</div></div>'+M(n(c.amt))+'</div>'});
@@ -384,8 +379,8 @@ function goalSheet(g){
     if($("gOut"))$("gOut").onclick=function(){txSheet({type:"save",goalId:g.id,dir:-1})}})}
 
 function incSheet(i){
-  openSheet('<h3>'+esc(i.name)+'</h3><div class="field"><label for="iN">Name</label><input id="iN" value="'+esc(i.name)+'"></div><div class="f2"><div class="field"><label for="iEst">Usual amount (RM)</label><input id="iEst" inputmode="decimal" value="'+(i.est==null?"":i.est)+'"></div><div class="field"><label for="iDay">Pay day (1-31)</label><input id="iDay" inputmode="numeric" value="'+(i.day==null?"":i.day)+'"></div></div>'+
-    '<p class="hint">On pay day the app records the usual amount for you (for PM salary it asks for the real amount).</p><button class="btn w" id="iSave">Save</button>',function(){
+  openSheet('<h3>'+esc(i.name)+'</h3><div class="field"><label for="iN">Name</label><input id="iN" value="'+esc(i.name)+'"></div><div class="f2"><div class="field"><label for="iEst">Usual amount (RM)</label><input id="iEst" inputmode="decimal" value="'+(i.est==null?"":i.est)+'"></div><div class="field"><label for="iDay">Usual pay day (1-31)</label><input id="iDay" inputmode="numeric" value="'+(i.day==null?"":i.day)+'"></div></div>'+
+    '<p class="hint">For reference only. The app never records salary by itself: when it comes in, tap + and add the real amount and date.</p><button class="btn w" id="iSave">Save</button>',function(){
     $("iSave").onclick=function(){i.name=val("iN")||i.name;i.est=numVal("iEst");i.day=dayVal("iDay");save();closeSheet();render();toast("Saved")}})}
 
 function commitSheet(c){
@@ -445,7 +440,6 @@ $("eye").onclick=function(){S.settings.hide=!S.settings.hide;save();render()};
 $("gear").onclick=function(){tab="set";render();window.scrollTo(0,0)};
 
 render();
-try{autoIncome();render()}catch(e){}
 if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js").catch(function(){});
 })();
 </script>
