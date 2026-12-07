@@ -140,6 +140,19 @@ function sorted(list){return list.slice().sort(function(a,b){return a.date<b.dat
 /* ---- old app data: read only, used for the copy and the optional carry-over ---- */
 function oldData(){if(!oldRaw)return null;try{var d=JSON.parse(oldRaw);return d&&typeof d==="object"?d:null}catch(e){return null}}
 function oldGoalBalance(d,g){var tx=Array.isArray(d.tx)?d.tx:[];var s=(n(g.start)||0)+sum(tx.filter(function(x){return x.type==="save"&&x.goalId===g.id}),function(x){return n(x.amt)||0})-sum(tx.filter(function(x){return x.acct===g.id&&(x.type==="out"||x.type==="debt")}),function(x){return n(x.amt)||0});return r2(s)}
+/* The old app kept HLBB (the main account) outside its goals list: a typed balance in
+   settings.opening plus every income/spending/debt/transfer entry after it. Same rule as the
+   old app's "Main account (HLBB)" card (monthTotals(...).main for the current month). */
+function oldTxNet(x){if(x.acct&&(x.type==="out"||x.type==="debt"))return 0;return x.type==="in"?(n(x.amt)||0):-(n(x.amt)||0)}
+function oldAfterOb(x,ob){if(!x.date)return false;if(x.date!==ob.date)return x.date>ob.date;return !ob.ts||(x.ts||0)>ob.ts}
+function oldMainBalance(d){var tx=Array.isArray(d.tx)?d.tx:[],nw=new Date(),me=ymd(new Date(nw.getFullYear(),nw.getMonth()+1,0));
+  var ob=d.settings&&d.settings.opening;tx=tx.filter(function(x){return x.date&&x.date<=me});
+  if(ob&&n(ob.amt)!=null&&ob.date){if(ob.date>me)return null;return r2((n(ob.amt)||0)+sum(tx.filter(function(x){return oldAfterOb(x,ob)}),oldTxNet))}
+  return r2(sum(tx,oldTxNet))}
+function oldHasMain(d){if(!d)return false;var ob=d.settings&&d.settings.opening;return !!(ob&&n(ob.amt)!=null&&ob.date)||(Array.isArray(d.tx)&&d.tx.some(function(x){return x.type==="in"||x.type==="out"||x.type==="debt"||x.type==="save"}))}
+function hlbbMissing(){var d=oldData();return S.setup&&!S.settings.hlbbDone&&oldHasMain(d)&&!S.goals.some(function(g){return g.src==="old-hlbb"})}
+function addOldHlbb(){var d=oldData();if(!d)return;var g={id:uid(),name:"HLBB (main account)",target:null,src:"old-hlbb"};S.goals.unshift(g);
+  var b=oldMainBalance(d);if(b)S.tx.push({id:uid(),ts:Date.now(),goalId:g.id,amt:b,date:todayStr(),note:"HLBB balance from old app",fix:true});S.settings.hlbbDone=todayStr()}
 function shareFile(text,name){var done=false;
   try{var f=new File([text],name,{type:"application/json"});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).catch(function(){});done=true}}catch(e){}
   if(!done){try{var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/json"}));a.download=name;document.body.appendChild(a);a.click();a.remove()}catch(e){}}}
@@ -173,7 +186,8 @@ function vWelcome(){
     h+='<div class="card"><div class="lbl">Step 1 · Keep a copy of your old data</div><p class="hint" style="margin:6px 0 10px">Your old records (debts, spending, income) stay on this phone untouched. Save a copy to Files or iCloud Drive as well, just in case.</p>'+
       '<button class="btn w" id="wExp">Save copy of old data</button><div id="wBox" style="margin-top:8px"></div>'+(S.settings.oldExported?'<div class="mini" style="margin-top:6px">Copy saved today ✓</div>':'')+'</div>';
     h+='<div class="card"><div class="lbl">Step 2 · Start</div>';
-    if(olds.length)h+='<p class="hint" style="margin:6px 0 10px">Bring over your old accounts ('+olds.map(function(g){return esc(g.name)}).join(", ")+') as savings goals with their current balance, or start with an empty list.</p><button class="btn w" id="wBring">Bring over old accounts</button><div style="height:8px"></div><button class="btn g w" id="wFresh">Start fresh</button>';
+    var names=(oldHasMain(d)?["HLBB (main account)"]:[]).concat(olds.map(function(g){return g.name}));
+    if(names.length)h+='<p class="hint" style="margin:6px 0 10px">Bring over your old accounts ('+names.map(esc).join(", ")+') as savings goals with their current balance, or start with an empty list.</p><button class="btn w" id="wBring">Bring over old accounts</button><div style="height:8px"></div><button class="btn g w" id="wFresh">Start fresh</button>';
     else h+='<div style="height:8px"></div><button class="btn w" id="wFresh">Start</button>';
     h+='</div>';
   }else h+='<button class="btn w" id="wFresh">Start</button>';
@@ -184,6 +198,9 @@ function vHome(){
   var h='<div class="card"><div class="lbl">Total saved</div><div class="big">'+M(t,t<0?"neg":"")+'</div>'+
     '<div class="sub" style="margin-top:2px">'+MONTHS[now.getMonth()]+': '+(mn===0?'nothing added yet':M(mn,mn<0?"neg":"pos",true))+'</div>'+
     '<div class="row" style="margin-top:12px"><button class="btn grow" data-add="1">+ Add saving</button><button class="btn g grow" data-add="-1">Take out</button></div></div>';
+  if(hlbbMissing()){var hb=oldMainBalance(oldData());
+    h+='<div class="card" id="hlbbCard" style="border:2px solid var(--acc,#2f7d5b)"><div class="lbl">HLBB is not in your list yet</div><p class="hint" style="margin:6px 0 10px">Your main account (HLBB) from the old app was not brought over. It is still safe on this phone. Balance in the old app: '+M(hb,hb<0?"neg":"")+'. If your bank shows a different figure, tap HLBB after adding it and type the real balance.</p>'+
+      '<button class="btn w" id="hlbbAdd">Add HLBB back</button><div style="height:8px"></div><button class="btn g w" id="hlbbNo">I already added it myself</button></div>'}
   h+='<h2>Goals</h2><div class="card">';
   if(!S.goals.length)h+='<div class="empty">No goals yet. Add one below, for example "Emergency fund" or "Raya".</div>';
   S.goals.forEach(function(g){var b=bal(g),tg=n(g.target),done=tg&&b>=tg;
@@ -268,10 +285,10 @@ function goalSheet(g,thenAdd){
       confirmSheet("Remove "+esc(g.name)+"?","This also removes its "+c+" entr"+(c===1?"y":"ies")+" ("+rm(bal(g))+"). Export a backup first if unsure.","Remove",function(){S.goals=S.goals.filter(function(x){return x.id!==g.id});S.tx=S.tx.filter(function(x){return x.goalId!==g.id});if(hFilter===g.id)hFilter="all";save();closeSheet();render();toast("Goal removed")},function(){goalSheet(g)})}})}
 
 function startApp(bring){
-  if(bring){var d=oldData();(d&&Array.isArray(d.goals)?d.goals:[]).forEach(function(og){
+  if(bring){var d=oldData();if(oldHasMain(d))addOldHlbb();(d&&Array.isArray(d.goals)?d.goals:[]).forEach(function(og){
     var g={id:uid(),name:String(og.name||"Savings"),target:n(og.target)};S.goals.push(g);
     var b=oldGoalBalance(d,og);if(b)S.tx.push({id:uid(),ts:Date.now(),goalId:g.id,amt:b,date:todayStr(),note:"Brought over from old app",fix:true})})}
-  S.setup=true;S.started=todayStr();save();tab="home";render();window.scrollTo(0,0);toast(bring?"Old accounts brought over":"Ready")}
+  S.setup=true;S.started=todayStr();if(!bring&&oldHasMain(oldData()))S.settings.hlbbDone="fresh";save();tab="home";render();window.scrollTo(0,0);toast(bring?"Old accounts brought over":"Ready")}
 
 function importText(txt){
   try{var d=JSON.parse(txt);if(!d||d.app!=="simpansikit-save"||!Array.isArray(d.goals)||!Array.isArray(d.tx))throw 0;
@@ -294,6 +311,8 @@ document.addEventListener("click",function(e){
   else if(t2.closest("#oExp"))exportOld("oBox");
   else if(t2.closest("#wBring"))startApp(true);
   else if(t2.closest("#wFresh"))startApp(false);
+  else if(t2.closest("#hlbbAdd")){addOldHlbb();save();render();toast("HLBB added back")}
+  else if(t2.closest("#hlbbNo")){S.settings.hlbbDone="manual";save();render()}
   else if(t2.closest("#exp"))exportNew();
   else if(t2.closest("#impPaste")){$("dumpBox").innerHTML='<textarea class="box" id="pasteIn" placeholder="Paste the backup text here"></textarea><button class="btn" id="doPaste" style="margin-top:8px;padding:7px 12px;font-size:14px">Import</button>';$("doPaste").onclick=function(){importText($("pasteIn").value)}}
 });
